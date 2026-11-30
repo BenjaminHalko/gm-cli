@@ -8,7 +8,7 @@
     "url": "https://github.com/YoYoGames/gm-cli"
   },
   "type": "module",
-  "version": "2.3.0",
+  "version": "2.4.1",
   "files": [
     "dist",
     "NOTICE"
@@ -17,7 +17,7 @@
     "gm-cli": "dist/cli.js"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "prebuild": "tsc -p tsconfig.json",
@@ -39,7 +39,7 @@
     "@eslint/js": "^10.0.1",
     "@stricli/core": "^1.2.6",
     "@tony.ganchev/eslint-plugin-header": "3.4.3",
-    "@types/node": "24.x",
+    "@types/node": "22.x",
     "@types/semver": "^7.7.1",
     "chalk": "^5.6.2",
     "eslint": "^10.2.0",

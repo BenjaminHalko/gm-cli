@@ -1,3 +1,16 @@
+# Unreleased
+
+- Change: The minimum supported Node.js version is now 22.13.0 (previously 24). ([#222](https://github.com/YoYoGames/gm-cli/issues/222))
+
+# 2.4.1
+
+- Fix: When a cached runtime is missing a module, the module is now installed for that exact runtime version instead of resolving to the latest version from the feed. ([#243](https://github.com/YoYoGames/gm-cli/issues/243))
+
+# 2.4.0
+
+- Fix: The Igor that comes bundled with a runtime is preferred over GM-CLI's own Igor.
+- New feature: Prefabs downloaded by the GameMaker IDE will be detected.
+
 # 2.3.0
 
 - New feature: support for the Android target. Configure the Android SDK, NDK, JDK, and keystore via `gm-options.json` or `--toolchain-options`. Thanks @BenjaminHalko ([#235](https://github.com/YoYoGames/gm-cli/pull/235))
