@@ -20,6 +20,7 @@ export interface Log {
   message(msg: string): void;
   error(message: string): void;
   success(message: string): void;
+  warn(message: string): void;
 }
 
 export type TaskLogger = (
@@ -35,6 +36,7 @@ export const noopLog: Log = {
   message: noop,
   error: noop,
   success: noop,
+  warn: noop,
 };
 
 export function fancyTaskLogger(): TaskLogger {
@@ -61,9 +63,19 @@ export function fancyTaskLogger(): TaskLogger {
           ensureHeader();
           log.success(s, { spacing: 0 });
         },
+        warn(s) {
+          ensureHeader();
+          log.warn(s, { spacing: 0 });
+        },
       };
     }
-    return taskLog({ title, retainLog: true });
+    const task = taskLog({ title, retainLog: true });
+    return {
+      ...task,
+      warn(s) {
+        task.message(s);
+      },
+    };
   };
 }
 
@@ -88,6 +100,10 @@ export function plainTaskLogger(): TaskLogger {
       success(msg: string) {
         ensureHeader();
         console.log(msg);
+      },
+      warn(msg: string) {
+        ensureHeader();
+        console.warn(msg);
       },
     };
   };

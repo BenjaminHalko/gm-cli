@@ -39,9 +39,27 @@ import {
 
 const receiptSchema = z.record(z.string(), z.unknown());
 
+// The runtime patches below match exact code and do nothing when it has
+// changed, so each one logs what it did.
+export function logPatch(
+  log: Log,
+  name: string,
+  result: "applied" | "already applied" | "skipped",
+) {
+  if (result === "skipped") {
+    log.warn(`${name}: skipped, the code it patches has changed`);
+  } else {
+    log.success(`${name}: ${result}`);
+  }
+}
+
 // The stock runner only applies YYDisplayLayout (display cutout mode) on
 // Android 14+, even though the underlying APIs exist since Android 11.
-async function patchRunnerCutoutGate(ctx: Context, runtimeLocation: string) {
+async function patchRunnerCutoutGate(
+  ctx: Context,
+  log: Log,
+  runtimeLocation: string,
+) {
   const runnerActivity = ctx.path.join(
     runtimeLocation,
     "android",
@@ -63,8 +81,18 @@ async function patchRunnerCutoutGate(ctx: Context, runtimeLocation: string) {
     /if \(Build\.VERSION\.SDK_INT >= 34\)(\s*_DisplayLayout = SetEdgeToEdge\(\);)/,
     "if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)$1",
   );
+  const name = "RunnerActivity.java cutout mode on Android 11+";
   if (patched !== source) {
     await ctx.fs.writeFile(runnerActivity, patched);
+    logPatch(log, name, "applied");
+  } else if (
+    /if \(Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.R\)\s*_DisplayLayout = SetEdgeToEdge\(\);/.test(
+      source,
+    )
+  ) {
+    logPatch(log, name, "already applied");
+  } else {
+    logPatch(log, name, "skipped");
   }
 }
 
@@ -73,6 +101,7 @@ async function patchRunnerCutoutGate(ctx: Context, runtimeLocation: string) {
 // the background (part of the multi-second Android resume freeze).
 async function patchRunnerPreserveEglContext(
   ctx: Context,
+  log: Log,
   runtimeLocation: string,
 ) {
   const glSurfaceView = ctx.path.join(
@@ -92,7 +121,9 @@ async function patchRunnerPreserveEglContext(
     return;
   }
   const source = await ctx.fs.readFile(glSurfaceView, "utf-8");
+  const name = "DemoGLSurfaceView.java preserve EGL context on pause";
   if (source.includes("setPreserveEGLContextOnPause")) {
+    logPatch(log, name, "already applied");
     return;
   }
   const patched = source.replace(
@@ -101,6 +132,9 @@ async function patchRunnerPreserveEglContext(
   );
   if (patched !== source) {
     await ctx.fs.writeFile(glSurfaceView, patched);
+    logPatch(log, name, "applied");
+  } else {
+    logPatch(log, name, "skipped");
   }
 }
 
@@ -158,10 +192,37 @@ const RESUME_REWRITES: readonly (readonly [number, number, number])[] = [
   [0x9c, 0xf9400bf3, 0xa94153f3],
 ];
 
+// Where RunnerJNILib_Resume starts in the archive, or -1. Column 1 of
+// RESUME_REWRITES finds the stock function, column 2 the patched one.
+function findResume(data: Buffer, column: 1 | 2): number {
+  const words = [...RESUME_SIGNATURE];
+  for (const rewrite of RESUME_REWRITES) {
+    if (rewrite[0] < words.length * 4) {
+      words[rewrite[0] / 4] = rewrite[column];
+    }
+  }
+  const signature = Buffer.alloc(words.length * 4);
+  words.forEach((word, i) => {
+    signature.writeUInt32LE(word, i * 4);
+  });
+  const base = data.indexOf(signature);
+  if (base === -1 || data.indexOf(signature, base + 1) !== -1) {
+    return -1;
+  }
+  for (const rewrite of RESUME_REWRITES) {
+    if (data.readUInt32LE(base + rewrite[0]) !== rewrite[column]) {
+      return -1;
+    }
+  }
+  return base;
+}
+
+// Returns whether the archive now has the patched function.
 async function patchRunnerResumeTeardown(
   ctx: Context,
+  log: Log,
   runtimeLocation: string,
-) {
+): Promise<boolean> {
   const archive = ctx.path.join(
     runtimeLocation,
     "yyc",
@@ -171,35 +232,43 @@ async function patchRunnerResumeTeardown(
     "libyoyo.a",
   );
   if (!(await exists(ctx, archive))) {
-    return;
+    return false;
   }
+  const name = "arm64 libyoyo.a skip resume teardown";
   const data = await ctx.fs.readFile(archive);
-  const signature = Buffer.alloc(RESUME_SIGNATURE.length * 4);
-  RESUME_SIGNATURE.forEach((word, i) => {
-    signature.writeUInt32LE(word, i * 4);
-  });
-  const base = data.indexOf(signature);
-  if (base === -1 || data.indexOf(signature, base + 1) !== -1) {
-    return;
+  if (findResume(data, 2) !== -1) {
+    logPatch(log, name, "already applied");
+    return true;
   }
-  for (const [offset, expected] of RESUME_REWRITES) {
-    if (data.readUInt32LE(base + offset) !== expected) {
-      return;
-    }
+  const base = findResume(data, 1);
+  if (base === -1) {
+    logPatch(log, name, "skipped");
+    return false;
   }
   for (const [offset, , replacement] of RESUME_REWRITES) {
     data.writeUInt32LE(replacement, base + offset);
   }
   await ctx.fs.writeFile(archive, data);
+  logPatch(log, name, "applied");
+  return true;
 }
 
 // Companion to patchRunnerResumeTeardown. GLSurfaceView calls onSurfaceCreated
 // only when the EGL context was actually recreated, which makes its re-create
 // branch the one reliable context-loss signal available to the runner; stock
 // leaves that branch empty and relies on every resume rebuilding regardless.
+//
+// The stock native Resume ignores its argument, so without the libyoyo.a patch
+// this call would tear down twice and resume audio on the GL thread. It's only
+// added when that patch is in, and removed otherwise, since older versions of
+// this code added it regardless.
+const RESUME_CALL = "\t    \tRunnerJNILib.Resume(1);\n";
+
 async function patchRunnerContextLossRecovery(
   ctx: Context,
+  log: Log,
   runtimeLocation: string,
+  teardownPatched: boolean,
 ) {
   for (const file of ["DemoRenderer.java", "DemoRendererGL2.java"]) {
     const rendererPath = ctx.path.join(
@@ -219,24 +288,50 @@ async function patchRunnerContextLossRecovery(
       continue;
     }
     const source = await ctx.fs.readFile(rendererPath, "utf-8");
-    if (source.includes("RunnerJNILib.Resume(1);")) {
+    const name = `${file} Resume(1) on context loss`;
+    if (!teardownPatched) {
+      if (source.includes(RESUME_CALL)) {
+        await ctx.fs.writeFile(rendererPath, source.replace(RESUME_CALL, ""));
+        log.warn(`${name}: removed, libyoyo.a is not patched`);
+      } else {
+        log.warn(`${name}: skipped, libyoyo.a is not patched`);
+      }
+      continue;
+    }
+    if (source.includes(RESUME_CALL)) {
+      logPatch(log, name, "already applied");
       continue;
     }
     const patched = source.replace(
       /(Log\.i\("yoyo", "onSurfaceCreated\(\) aborted on re-create[^\n]*\n)/,
-      "$1\t    	RunnerJNILib.Resume(1);\n",
+      `$1${RESUME_CALL}`,
     );
     if (patched !== source) {
       await ctx.fs.writeFile(rendererPath, patched);
+      logPatch(log, name, "applied");
+    } else {
+      logPatch(log, name, "skipped");
     }
   }
 }
 
 async function installationFixup(ctx: Context, runtimeLocation: string) {
-  await patchRunnerCutoutGate(ctx, runtimeLocation);
-  await patchRunnerPreserveEglContext(ctx, runtimeLocation);
-  await patchRunnerResumeTeardown(ctx, runtimeLocation);
-  await patchRunnerContextLossRecovery(ctx, runtimeLocation);
+  const log = ctx.makeTaskLogger("Patching Android runner", {
+    noCollapse: true,
+  });
+  await patchRunnerCutoutGate(ctx, log, runtimeLocation);
+  await patchRunnerPreserveEglContext(ctx, log, runtimeLocation);
+  const teardownPatched = await patchRunnerResumeTeardown(
+    ctx,
+    log,
+    runtimeLocation,
+  );
+  await patchRunnerContextLossRecovery(
+    ctx,
+    log,
+    runtimeLocation,
+    teardownPatched,
+  );
   if (ctx.process.platform === "win32") {
     return;
   }

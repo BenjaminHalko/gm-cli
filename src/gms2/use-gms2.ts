@@ -22,7 +22,11 @@ import { stopProcesses } from "~/kill-process";
 import { getProjectName, type ProjectPath } from "~/project";
 import type { Target } from "~/target";
 import type { Gms2VersionPartial } from "~/toolchain";
-import { findRuntimeIgor, installRuntimeIfNeeded } from "./install-runtime";
+import {
+  findRuntimeIgor,
+  installRuntimeIfNeeded,
+  logPatch,
+} from "./install-runtime";
 import {
   defaultGms2ToolchainOptions,
   type Gms2ToolchainOptions,
@@ -460,9 +464,14 @@ async function patchAndroidManifestOrientation(
   } catch {
     return;
   }
+  const log = ctx.makeTaskLogger("Patching Android manifest", {
+    noCollapse: true,
+  });
+  const name = `AndroidManifest.xml screenOrientation="${orientation}"`;
   const anchor =
     '<activity android:name="${YYAndroidPackageName}.RunnerActivity"';
   if (!source.includes(anchor)) {
+    logPatch(log, name, "skipped");
     return;
   }
   const escapedAnchor = anchor.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -476,6 +485,9 @@ async function patchAndroidManifestOrientation(
   );
   if (patched !== source) {
     await ctx.fs.writeFile(manifestPath, patched);
+    logPatch(log, name, "applied");
+  } else {
+    logPatch(log, name, "already applied");
   }
 }
 
