@@ -53,6 +53,13 @@ export const runCommand = buildCommand({
         brief: "Toolchain to use, e.g. GMS2, GMS2@2024.14.4, or GMRT@0.18",
         optional: true,
       },
+      runtimeFeed: {
+        kind: "parsed",
+        parse: String,
+        brief:
+          "Runtime RSS feed to install from instead of YoYo Games' feeds (GMS2 only)",
+        optional: true,
+      },
       runtime: {
         kind: "enum",
         values: ["vm", "native"],

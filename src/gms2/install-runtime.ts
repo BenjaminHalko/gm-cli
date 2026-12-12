@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import type { Cache } from "~/cache";
 import { exists, type Context } from "~/context";
@@ -472,17 +473,24 @@ const RUNTIME_FEEDS = {
 
 // With no version constraint, always pull the latest from LTS2026. With a
 // constraint, try LTS2026 first and then monthly and then
-// fall back to beta.
+// fall back to beta. A custom feed is the only one searched.
 async function resolveRuntimeFeed(
   ctx: Context,
-  { igorPath, version }: { igorPath: string; version?: Gms2VersionPartial },
+  {
+    igorPath,
+    version,
+    runtimeFeed,
+  }: { igorPath: string; version?: Gms2VersionPartial; runtimeFeed?: string },
 ): Promise<{ runtimeUrl: string; completeVersion?: Gms2Version }> {
   if (!version) {
-    return { runtimeUrl: RUNTIME_FEEDS.lts2026.url };
+    return { runtimeUrl: runtimeFeed ?? RUNTIME_FEEDS.lts2026.url };
   }
 
+  const feeds = runtimeFeed
+    ? [{ url: runtimeFeed, label: runtimeFeed }]
+    : Object.values(RUNTIME_FEEDS);
   const seenVersions: { version: Gms2Version; label: string }[] = [];
-  for (const { url: runtimeUrl, label } of Object.values(RUNTIME_FEEDS)) {
+  for (const { url: runtimeUrl, label } of feeds) {
     const allVersions = await listRuntimes(ctx, { igorPath, runtimeUrl });
     for (const v of allVersions) {
       seenVersions.push({ version: v, label });
@@ -512,15 +520,22 @@ export async function installRuntimeIfNeeded(
     cache,
     target,
     version,
+    runtimeFeed,
   }: {
     licenseFile: string;
     igorPath: string;
     cache: Cache;
     target: Target;
     version?: Gms2VersionPartial;
+    runtimeFeed?: string;
   },
 ): Promise<string> {
-  const runtimeDir = await cache.getSubDirPath(ctx, "runtimes-gms2", {
+  // A custom feed can reuse YoYo's version numbers, so its runtimes are cached
+  // apart from the official ones.
+  const runtimeDirName = runtimeFeed
+    ? `runtimes-gms2-${createHash("sha256").update(runtimeFeed).digest("hex").slice(0, 12)}`
+    : "runtimes-gms2";
+  const runtimeDir = await cache.getSubDirPath(ctx, runtimeDirName, {
     preferShared: true,
   });
   let runtimeLocation = await findRuntimeLocation(ctx, runtimeDir, version);
@@ -548,6 +563,7 @@ export async function installRuntimeIfNeeded(
   const { runtimeUrl, completeVersion } = await resolveRuntimeFeed(ctx, {
     igorPath,
     version: installVersion,
+    runtimeFeed,
   });
 
   // Install into a temporary directory first, then merge into the real
