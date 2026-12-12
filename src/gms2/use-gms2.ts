@@ -50,6 +50,7 @@ export async function useGms2(
     licenseFile: string;
     verbose: boolean;
     version?: Gms2VersionPartial;
+    runtimeFeed?: string;
     toolchainOptions: Partial<Gms2ToolchainOptions>;
     config?: string;
   },
@@ -105,6 +106,7 @@ export async function useGms2(
     igorPath: tools.igorPath,
     cache,
     version: options.version,
+    runtimeFeed: options.runtimeFeed,
     target: options.target,
   });
 

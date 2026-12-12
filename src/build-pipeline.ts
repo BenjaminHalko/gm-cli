@@ -45,6 +45,7 @@ import { z } from "zod";
 export interface CommonCliBuildFlags {
   target?: Target;
   toolchain?: ToolchainVersion;
+  runtimeFeed?: string;
   verbose?: boolean;
   license?: string;
   cacheDir?: string;
@@ -160,6 +161,9 @@ export async function runBuildPipeline(
   prefabsLog.success("Prefabs restored");
 
   if (toolchain.type === "GMRT") {
+    if (flags.runtimeFeed) {
+      throw new KnownError("--runtime-feed only applies to the GMS2 toolchain");
+    }
     if (!supportedInGmrt(target)) {
       throw new KnownError(`Target '${target}' not supported by GMRT`);
     }
@@ -211,6 +215,7 @@ export async function runBuildPipeline(
       verbose,
       licenseFile,
       version: toolchain?.type === "GMS2" ? toolchain.version : undefined,
+      runtimeFeed: flags.runtimeFeed,
       toolchainOptions: toolchainOptionsParsed.GMS2 ?? gmOptions?.gms2 ?? {},
       config: flags.config,
     },

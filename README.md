@@ -43,6 +43,7 @@ Note that there are many options, like `target`, `runtime` and `toolchain` to co
 ```
 npx @gamemaker/gm-cli@latest compile --runtime=vm --target=operagx --toolchain=gms2@2024.14.3.260
 ```
+To install runtimes from your own feed instead of YoYo Games', pass its RSS URL with `--runtime-feed`. It uses the same format as `https://gms.yoyogames.com/Zeus-Runtime.rss`, and its runtimes are cached apart from the official ones.
 ### Edit projects without the IDE
 Use `gm-cli resourcetool` to programmatically make changes to your project files without having to use the IDE. Try it out inside a project:
 ```sh
